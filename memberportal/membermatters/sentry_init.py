@@ -20,6 +20,7 @@ import django.db.utils
 import sentry_sdk
 from django.conf import settings
 from sentry_sdk.integrations.django import DjangoIntegration
+from sentry_sdk.integrations.logging import LoggingIntegration
 
 logger = logging.getLogger("membermatters.sentry_init")
 
@@ -70,11 +71,30 @@ def init_sentry_from_constance():
             _initialised_pid = os.getpid()
             return
 
+        logging_integration = LoggingIntegration(
+            level=None,
+            event_level=logging.ERROR,
+            breadcrumb_level=logging.INFO,
+        )
         sentry_sdk.init(
             release=os.environ.get("SENTRY_RELEASE", _read_release_from_package_json()),
             environment=os.environ.get("SENTRY_ENVIRONMENT", settings.ENVIRONMENT),
             dsn=dsn,
-            integrations=[DjangoIntegration()],
+            integrations=[DjangoIntegration(), logging_integration],
+            attach_stacktrace=False,
+            data_collection={
+                "user_info": False,
+                "http_bodies": [],
+                "graphql": {"document": False, "variables": False},
+                "gen_ai": {"inputs": False, "outputs": False},
+                "mcp": {"inputs": False, "outputs": False},
+                "database_query_data": False,
+                "queues": False,
+                "stack_frame_variables": False,
+                "http_headers": {"request": {"mode": "off"}},
+                "cookies": {"mode": "off"},
+                "url_query_params": {"mode": "off"},
+            },
         )
         _initialised_pid = os.getpid()
 

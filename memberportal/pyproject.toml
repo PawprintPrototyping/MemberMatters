@@ -17,9 +17,9 @@ version = "0.0.0"
 description = "MemberMatters backend"
 requires-python = ">=3.14,<3.15"
 dependencies = [
-    "django>=6,<6.1",
+    "django>=6.0.11,<6.1",
     "requests>=2.32.3,<2.35.0",
-    "stripe==15.6.1",
+    "stripe==17.2.0",
     "humanize>=4.9,<4.17",
     "django-constance>=4,<5",
     "django-picklefield~=3.4",
@@ -27,14 +27,14 @@ dependencies = [
     "djangorestframework>=3.16,<4",
     "djangorestframework-simplejwt>=5.5,<6",
     "django-csp>=4,<5",
-    "sentry-sdk==2.74.0",
+    "sentry-sdk==3.1.0",
     "mysqlclient>=2.2.4,<2.4.0",
     "mailchimp-marketing",
     "channels>=4,<5",
     "daphne>=4,<5",
     "cbor2==6.2.1",
     "zeroconf>=0.132.2,<0.155.0",
-    "postmarker~=1.0",
+    "postmarker>=4,<5",
     "channels-redis>=4.3,<5",
     "ics~=0.7.2",
     "python_http_client~=3.3.7",
@@ -47,15 +47,15 @@ dependencies = [
     "phonenumberslite~=9.0.30",
     "django-prometheus==2.5.0",
     "psycopg2-binary~=2.9.9",
-    "django-oidc-provider>=0.8.2,<0.10.0",
+    "django-oidc-provider>=1.1,<2",
     "djangorestframework-api-key>=3.1,<4",
     "prometheus-client>=0.20,<0.27",
     "python-dateutil~=2.9.0",
-    "django-import-export>=4,<5",
+    "django-import-export>=4.4.8,<5",
     "nh3~=0.3.5",
-    "pillow>=12,<13",
+    "pillow>=13,<14",
     "docuseal~=1.0.9",
-    "django-health-check[psutil]>=4.8.0",
+    "django-health-check[psutil]>=4.11.4,<5",
 ]
 
 [dependency-groups]
@@ -64,8 +64,8 @@ dev = [
     "pre-commit==4.7.0",
 ]
 
-# The mailchimp-marketing package is only published to a git repo. Pin the
-# source here so uv resolves it deterministically.
+# This repository intentionally uses the upstream Git source for
+# mailchimp-marketing; uv.lock pins the resolved commit.
 [tool.uv.sources]
 mailchimp-marketing = { git = "https://github.com/mailchimp/mailchimp-marketing-python.git" }
 
