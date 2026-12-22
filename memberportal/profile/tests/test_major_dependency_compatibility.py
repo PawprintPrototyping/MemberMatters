@@ -10,6 +10,7 @@ from sentry_sdk.integrations.django import DjangoIntegration
 from sentry_sdk.integrations.logging import LoggingIntegration
 
 from membermatters import sentry_init
+from profile.admin import UserResource
 from services import docuseal
 
 
@@ -114,6 +115,20 @@ class MajorDependencyCompatibilityTests(TestCase):
         self.assertEqual(context["request_body"], post_request.call_args.kwargs["data"])
         capture_exception.assert_called_once_with(raised.exception)
         profile.save.assert_not_called()
+
+    def test_import_export_resource_preserves_export_columns(self):
+        self.assertEqual(
+            tuple(UserResource().fields),
+            (
+                "email",
+                "staff",
+                "admin",
+                "first_name",
+                "last_name",
+                "screen_name",
+                "rfid",
+            ),
+        )
 
     def test_oidc_provider_cors_is_delegated_to_django_cors_headers(self):
         self.assertIs(oidc_provider_settings.get("OIDC_CORS_ENABLE"), False)
