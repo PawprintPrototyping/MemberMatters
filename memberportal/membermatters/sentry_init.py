@@ -81,7 +81,6 @@ def init_sentry_from_constance():
             environment=os.environ.get("SENTRY_ENVIRONMENT", settings.ENVIRONMENT),
             dsn=dsn,
             integrations=[DjangoIntegration(), logging_integration],
-            enable_logs=False,
             attach_stacktrace=False,
             data_collection={
                 "user_info": False,
