@@ -15,6 +15,7 @@ from api_admin_tools.models import MemberTier, PaymentPlan
 from .models import ProcessedStripeEvent
 
 from rest_framework import status, permissions
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -1379,6 +1380,8 @@ class StripeWebhook(StripeAPIView):
     permission_classes = (permissions.AllowAny,)
 
     def post(self, request):
+        # Stripe signatures are the only authentication on this AllowAny endpoint.
+        # Fail closed rather than process an unsigned event when configuration breaks.
         if not config.STRIPE_WEBHOOK_SECRET:
             logger.error(
                 "STRIPE_WEBHOOK_SECRET is not configured; rejecting webhook event."
@@ -1389,14 +1392,10 @@ class StripeWebhook(StripeAPIView):
             )
 
         event = self._construct_event(request)
-        if isinstance(event, Response):
-            return event
 
         # Stripe v15 turns event.data.object into a typed Stripe resource.
         # Normalize it once so handlers can use mapping access consistently.
-        data = event["data"]["object"]
-        if hasattr(data, "to_dict"):
-            data = data.to_dict()
+        data = event["data"]["object"].to_dict()
         event_type = event["type"]
         customer_id = data.get("customer")
         if not customer_id:
@@ -1421,11 +1420,11 @@ class StripeWebhook(StripeAPIView):
                 secret=config.STRIPE_WEBHOOK_SECRET,
             )
         except (ValueError, SignatureVerificationError) as error:
+            logger.exception("Error validating Stripe signature.")
             capture_exception(error)
-            return Response(
-                {"error": "Error validating Stripe signature."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            raise ValidationError(
+                {"error": "Error validating Stripe signature."}
+            ) from error
 
     def _get_profile(self, customer_id):
         try:
@@ -1434,6 +1433,8 @@ class StripeWebhook(StripeAPIView):
             logger.info("Webhook event for unknown stripe_customer_id; ignoring.")
             return None
         except Profile.MultipleObjectsReturned as error:
+            # Refuse to choose an arbitrary member if the customer-ID uniqueness
+            # invariant is ever violated by legacy or corrupted data.
             capture_exception(error)
             return None
 
@@ -1449,11 +1450,15 @@ class StripeWebhook(StripeAPIView):
     def _is_scoped_event(event_type, data, profile):
         if event_type in (INVOICE_PAID, INVOICE_PAYMENT_FAILED):
             subscription_id = _invoice_subscription_id(data)
-            return subscription_id and subscription_id == profile.stripe_subscription_id
+            return bool(
+                subscription_id and subscription_id == profile.stripe_subscription_id
+            )
         return data.get("id") == profile.stripe_subscription_id
 
     @staticmethod
     def _claim_event(event):
+        # Stripe retries failed deliveries for several days. Claim the event ID
+        # before side effects so each accepted delivery is processed at most once.
         event_id = event["id"] if "id" in event else None
         if not event_id:
             return True
@@ -1477,11 +1482,15 @@ class StripeWebhook(StripeAPIView):
         profile.user.log_event("Membership payment received.", "stripe")
         self._record_first_paid_invoice(profile, invoice_status)
 
-        if self._is_locked_paid_invoice(profile, invoice_status):
+        if invoice_status != "paid":
+            return
+        if self._must_hold_paid_invoice(profile):
             self._hold_locked_paid_invoice(profile)
-        elif self._can_activate_paid_invoice(profile, invoice_status):
+        elif profile.state == "active":
+            return
+        elif profile.can_signup()["success"]:
             self._activate_paid_invoice(profile)
-        elif self._needs_paid_invoice_steps(profile, invoice_status):
+        else:
             self._mark_paid_invoice_active(profile)
 
     @staticmethod
@@ -1491,12 +1500,8 @@ class StripeWebhook(StripeAPIView):
             profile.save(update_fields=["subscription_first_created"])
 
     @staticmethod
-    def _is_locked_paid_invoice(profile, invoice_status):
-        return (
-            profile.state_locked
-            and profile.state != "active"
-            and invoice_status == "paid"
-        )
+    def _must_hold_paid_invoice(profile):
+        return profile.state_locked and profile.state != "active"
 
     def _hold_locked_paid_invoice(self, profile):
         profile.user.log_event(
@@ -1531,14 +1536,6 @@ class StripeWebhook(StripeAPIView):
         except Exception as error:
             capture_exception(error)
 
-    @staticmethod
-    def _can_activate_paid_invoice(profile, invoice_status):
-        return (
-            profile.state != "active"
-            and profile.can_signup()["success"]
-            and invoice_status == "paid"
-        )
-
     def _activate_paid_invoice(self, profile):
         profile.subscription_status = "active"
         profile.save(update_fields=["subscription_status"])
@@ -1553,6 +1550,8 @@ class StripeWebhook(StripeAPIView):
             "your site access. Please check for another email message confirming "
             "this was successful."
         )
+        # Defer Stripe/Postmark work until the database commit succeeds. Register
+        # the payment confirmation first because it points to the signup email next.
         transaction.on_commit(
             lambda: self._send_paid_confirmation(profile.user, subject, message)
         )
@@ -1572,10 +1571,6 @@ class StripeWebhook(StripeAPIView):
             profile.complete_signup(SignupTriggeredBy.INVOICE_PAID)
         except Exception as error:
             capture_exception(error)
-
-    @staticmethod
-    def _needs_paid_invoice_steps(profile, invoice_status):
-        return profile.state != "active" and invoice_status == "paid"
 
     def _mark_paid_invoice_active(self, profile):
         profile.subscription_status = "active"
@@ -1624,8 +1619,7 @@ class StripeWebhook(StripeAPIView):
         except Exception as error:
             capture_exception(error)
 
-    @staticmethod
-    def _handle_invoice_payment_failed(data, profile):
+    def _handle_invoice_payment_failed(self, _data, profile):
         profile.user.log_event("Membership payment failed", "stripe")
         subject = "Your membership payment failed"
         message = (
@@ -1635,9 +1629,7 @@ class StripeWebhook(StripeAPIView):
             "collect your payment soon, your membership may be cancelled."
         )
         transaction.on_commit(
-            lambda: StripeWebhook._send_payment_failed_notification(
-                profile, subject, message
-            )
+            lambda: self._send_payment_failed_notification(profile, subject, message)
         )
 
     @staticmethod
@@ -1669,18 +1661,15 @@ class StripeWebhook(StripeAPIView):
             "has been cancelled. Their site access has been turned off."
         )
         transaction.on_commit(
-            lambda: self._send_cancellation_admin_notification(
-                profile.user, subject, message
-            )
+            lambda: self._send_admin_notification(profile.user, subject, message)
         )
         transaction.on_commit(lambda: self._complete_subscription_cancel(profile))
 
-    @staticmethod
-    def _void_open_invoices(subscription_id, user, full_name):
+    def _void_open_invoices(self, subscription_id, user, full_name):
         try:
             invoices = stripe.Invoice.list(subscription=subscription_id, status="open")
             for invoice in invoices.auto_paging_iter():
-                StripeWebhook._void_invoice(invoice, subscription_id, user, full_name)
+                self._void_invoice(invoice, subscription_id, user, full_name)
         except stripe.error.StripeError as error:
             capture_exception(error)
             user.log_event(
@@ -1698,10 +1687,9 @@ class StripeWebhook(StripeAPIView):
                 "cancelled, but we couldn't list its open invoices to void them. "
                 "Please check Stripe and void any open invoices manually."
             )
-            StripeWebhook._send_admin_notification(user, subject, message)
+            self._send_admin_notification(user, subject, message)
 
-    @staticmethod
-    def _void_invoice(invoice, subscription_id, user, full_name):
+    def _void_invoice(self, invoice, subscription_id, user, full_name):
         try:
             stripe.Invoice.void_invoice(invoice.id)
         except stripe.error.StripeError as error:
@@ -1720,7 +1708,7 @@ class StripeWebhook(StripeAPIView):
                 "void it manually in Stripe so the customer isn't shown an unpaid "
                 "invoice."
             )
-            StripeWebhook._send_admin_notification(user, subject, message)
+            self._send_admin_notification(user, subject, message)
 
     @staticmethod
     def _send_admin_notification(user, subject, message):
@@ -1733,10 +1721,6 @@ class StripeWebhook(StripeAPIView):
             )
         except Exception as error:
             capture_exception(error)
-
-    @staticmethod
-    def _send_cancellation_admin_notification(user, subject, message):
-        StripeWebhook._send_admin_notification(user, subject, message)
 
     @staticmethod
     def _complete_subscription_cancel(profile):
