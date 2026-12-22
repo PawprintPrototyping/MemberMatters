@@ -469,6 +469,8 @@ CONSTANCE_CONFIG = CONSTANCE_CONFIG
 CONSTANCE_CONFIG_FIELDSETS = CONSTANCE_CONFIG_FIELDSETS
 
 OIDC_USERINFO = "membermatters.oidc_provider_settings.userinfo"
+# django-cors-headers owns the application's CORS policy.
+OIDC_CORS_ENABLE = False
 # Add standard and additional claims to the id token
 # (some clients never check the userinfo endpoint)
 OIDC_IDTOKEN_INCLUDE_CLAIMS = True
