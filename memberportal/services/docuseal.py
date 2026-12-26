@@ -75,7 +75,7 @@ def create_submission_for_subscription(profile):
             ex = ValueError(
                 "DocuSeal returned {}: {}".format(response.status_code, response.text)
             )
-            with sentry_sdk.push_scope() as scope:
+            with sentry_sdk.new_scope() as scope:
                 scope.set_context(
                     "docuseal_submission",
                     {
