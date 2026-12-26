@@ -23,10 +23,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from .models import Kiosk, SiteSession, EmailVerificationToken
 from services.discord import post_kiosk_swipe_to_discord
-from services.docuseal import (
-    create_submission_for_subscription,
-    get_docuseal_submission,
-)
+from services.docuseal import get_docuseal_submission
 import base64
 from urllib.parse import parse_qs, urlencode
 import hmac
@@ -1169,9 +1166,6 @@ class Register(APIView):
                     phone=data["mobile"],
                     vehicle_registration_plate=data["vehicleRegistrationPlate"],
                 )
-
-                if config.ENABLE_DOCUSEAL_INTEGRATION:
-                    create_submission_for_subscription(profile)
 
                 verification_token = EmailVerificationToken.objects.create(
                     user=new_user

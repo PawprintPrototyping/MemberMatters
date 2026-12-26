@@ -20,6 +20,7 @@ import django.db.utils
 import sentry_sdk
 from django.conf import settings
 from sentry_sdk.integrations.django import DjangoIntegration
+from sentry_sdk.integrations.logging import LoggingIntegration
 
 logger = logging.getLogger("membermatters.sentry_init")
 
@@ -70,11 +71,52 @@ def init_sentry_from_constance():
             _initialised_pid = os.getpid()
             return
 
+        logging_integration = LoggingIntegration(
+            level=None,
+            event_level=logging.ERROR,
+            breadcrumb_level=logging.INFO,
+        )
         sentry_sdk.init(
             release=os.environ.get("SENTRY_RELEASE", _read_release_from_package_json()),
             environment=os.environ.get("SENTRY_ENVIRONMENT", settings.ENVIRONMENT),
             dsn=dsn,
-            integrations=[DjangoIntegration()],
+            integrations=[DjangoIntegration(), logging_integration],
+            attach_stacktrace=False,
+            data_collection={
+                "user_info": True,
+                "http_bodies": [],
+                "database_query_data": True,
+                "queues": True,
+                "stack_frame_variables": True,
+                "http_headers": {
+                    "request": {
+                        "mode": "denylist",
+                        "terms": [
+                            "cookie",
+                            "referer",
+                            "sec-websocket-protocol",
+                        ],
+                    }
+                },
+                "cookies": {
+                    "mode": "denylist",
+                    "terms": ["messages", "remember"],
+                },
+                "url_query_params": {
+                    "mode": "denylist",
+                    "terms": [
+                        "code",
+                        "state",
+                        "nonce",
+                        "otp",
+                        "signature",
+                        "sig",
+                        "next",
+                        "email",
+                        "phone",
+                    ],
+                },
+            },
         )
         _initialised_pid = os.getpid()
 
