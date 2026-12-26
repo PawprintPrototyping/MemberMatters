@@ -17,7 +17,7 @@ from services import docuseal
 class MajorDependencyCompatibilityTests(TestCase):
     @override_settings(IS_PRODUCTION=True, ENVIRONMENT="Production")
     @override_config(SENTRY_DSN_BACKEND="https://public@example.test/1")
-    def test_sentry_initialization_preserves_logging_and_privacy_defaults(self):
+    def test_sentry_initialization_preserves_logging_and_data_collection_policy(self):
         real_init = sentry_sdk.init
         self.addCleanup(real_init, dsn=None)
 
@@ -44,17 +44,42 @@ class MajorDependencyCompatibilityTests(TestCase):
         self.assertEqual(
             options["data_collection"],
             {
-                "user_info": False,
+                "user_info": True,
                 "http_bodies": [],
                 "graphql": {"document": False, "variables": False},
                 "gen_ai": {"inputs": False, "outputs": False},
                 "mcp": {"inputs": False, "outputs": False},
-                "database_query_data": False,
-                "queues": False,
-                "stack_frame_variables": False,
-                "http_headers": {"request": {"mode": "off"}},
-                "cookies": {"mode": "off"},
-                "url_query_params": {"mode": "off"},
+                "database_query_data": True,
+                "queues": True,
+                "stack_frame_variables": True,
+                "http_headers": {
+                    "request": {
+                        "mode": "denylist",
+                        "terms": [
+                            "cookie",
+                            "referer",
+                            "sec-websocket-protocol",
+                        ],
+                    }
+                },
+                "cookies": {
+                    "mode": "denylist",
+                    "terms": ["messages", "remember"],
+                },
+                "url_query_params": {
+                    "mode": "denylist",
+                    "terms": [
+                        "code",
+                        "state",
+                        "nonce",
+                        "otp",
+                        "signature",
+                        "sig",
+                        "next",
+                        "email",
+                        "phone",
+                    ],
+                },
             },
         )
 
