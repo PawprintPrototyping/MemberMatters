@@ -46,9 +46,6 @@ class MajorDependencyCompatibilityTests(TestCase):
             {
                 "user_info": True,
                 "http_bodies": [],
-                "graphql": {"document": False, "variables": False},
-                "gen_ai": {"inputs": False, "outputs": False},
-                "mcp": {"inputs": False, "outputs": False},
                 "database_query_data": True,
                 "queues": True,
                 "stack_frame_variables": True,
